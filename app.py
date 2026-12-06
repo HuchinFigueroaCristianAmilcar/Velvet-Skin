@@ -216,7 +216,7 @@ def reservar():
             flash('Existencias insuficientes. No se realizó la reserva.', 'danger'); return redirect(url_for('carrito'))
         apartados.append({'producto_id': p['_id'], 'nombre': p['nombre'], 'precio': p['precio'], 'cantidad': qty})
     try:
-        rid = db.reservas.insert_one({'usuario_id': ObjectId(session['uid']), 'items': apartados, 'total': round(sum(x['subtotal'] for x in items), 2), 'estado': 'activa', 'creada': now(), 'vence': now() + timedelta(minutes=5)}).inserted_id
+        rid = db.reservas.insert_one({'usuario_id': ObjectId(session['uid']), 'items': apartados, 'total': round(sum(x['subtotal'] for x in items), 2), 'estado': 'activa', 'creada': now(), 'vence': now() + timedelta(seconds=15)}).inserted_id
     except Exception:
         for a in apartados: db.productos.update_one({'_id': a['producto_id']}, {'$inc': {'stock': a['cantidad']}})
         raise
@@ -469,6 +469,23 @@ def editar(id):
     if request.method == 'POST': return guardar_producto(p)
     return render_template('form_producto.html', p=p)
 
+def imagen_de(p):
+    """Imagen a mostrar: la URL pegada por el administrador o, si no hay, la subida a MongoDB."""
+    if p.get('imagen_url'): return p['imagen_url']
+    if p.get('imagen_id'): return url_for('imagen_producto', id=str(p['imagen_id']))
+    return None
+app.add_template_global(imagen_de, 'imagen_src')
+
+def url_imagen_valida(texto):
+    """Devuelve la URL https normalizada, '' si está vacía, o None si no es válida."""
+    texto = (texto or '').strip()
+    if not texto: return ''
+    if len(texto) > 500 or any(c.isspace() for c in texto): return None
+    partes = urlparse(texto)
+    if partes.scheme not in ('http', 'https') or not partes.netloc or not partes.hostname: return None
+    if partes.scheme == 'http': texto = 'https' + texto[4:]   # los navegadores bloquean imágenes http en un sitio https
+    return texto
+
 @app.get('/imagenes/productos/<id>')
 def imagen_producto(id):
     try:
@@ -494,6 +511,11 @@ def guardar_producto(p):
                 'activo': True}
     except (ValueError, OverflowError):
         flash('Revisa los campos del producto.', 'danger')
+        return redirect(request.url)
+
+    url_imagen = url_imagen_valida(request.form.get('imagen_url'))
+    if url_imagen is None:
+        flash('Pega una URL de imagen válida que empiece con http:// o https://.', 'danger')
         return redirect(request.url)
 
     archivo = request.files.get('imagen')
@@ -522,10 +544,16 @@ def guardar_producto(p):
 
     anterior = p.get('imagen_id') if p else None
     try:
+        quitar = {'emoji': ''}
         if imagen_nueva:
             data['imagen_id'] = fs.put(imagen_nueva[0], content_type=imagen_nueva[1])
+            quitar['imagen_url'] = ''          # el archivo subido reemplaza a la URL
+        elif url_imagen:
+            data['imagen_url'] = url_imagen
+        else:
+            quitar['imagen_url'] = ''          # campo vacío: se quita la URL (si hay archivo, vuelve a usarse)
         if p:
-            db.productos.update_one({'_id': p['_id']}, {'$set': data, '$unset': {'emoji': ''}})
+            db.productos.update_one({'_id': p['_id']}, {'$set': data, '$unset': quitar})
         else:
             db.productos.insert_one(data)
     except PyMongoError:
@@ -553,10 +581,10 @@ def inventario():
 
 @app.get('/api/productos')
 def api_productos():
-    datos = list(db.productos.find({'activo': {'$ne': False}}, {'nombre': 1, 'categoria': 1, 'precio': 1, 'stock': 1, 'descripcion': 1, 'imagen_id': 1}))
+    datos = list(db.productos.find({'activo': {'$ne': False}}, {'nombre': 1, 'categoria': 1, 'precio': 1, 'stock': 1, 'descripcion': 1, 'imagen_id': 1, 'imagen_url': 1}))
     for x in datos:
         x['_id'] = str(x['_id'])
-        x['imagen_url'] = url_for('imagen_producto', id=str(x['imagen_id'])) if x.get('imagen_id') else None
+        x['imagen_url'] = imagen_de(x)
         x.pop('imagen_id', None)
     return jsonify({'total': len(datos), 'productos': datos})
 

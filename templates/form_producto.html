@@ -10,7 +10,10 @@
 <label>Stock<input name="stock" type="number" min="0" value="{{p.stock if p else 10}}" required></label>
 <label>Imagen del producto (JPG, PNG o WEBP, máximo 4 MB)
 <input name="imagen" type="file" accept="image/jpeg,image/png,image/webp"></label>
-{% if p and p.get('imagen_id') %}<img class="imagen-preview" src="{{url_for('imagen_producto',id=p.imagen_id)}}" alt="Imagen actual de {{p.nombre}}"><p>Si no eliges otra imagen, se conserva la actual.</p>{% endif %}
+<label>…o pega la URL de una imagen
+<input name="imagen_url" type="url" maxlength="500" placeholder="https://sitio.com/foto.jpg" value="{{p.imagen_url if p and p.get('imagen_url') else ''}}"></label>
+<small>Usa la dirección directa de la imagen (clic derecho → «Copiar dirección de imagen»). Si subes un archivo, se usa el archivo.</small>
+{% if p and imagen_src(p) %}<img class="imagen-preview" src="{{imagen_src(p)}}" alt="Imagen actual de {{p.nombre}}" referrerpolicy="no-referrer"><p>Si no cambias la imagen, se conserva la actual.</p>{% endif %}
 <label>Descripción<textarea name="descripcion" maxlength="500" rows="4">{{p.descripcion if p else ''}}</textarea></label>
 <button class="btn full">Guardar</button></form></section>
 {% endblock %}
