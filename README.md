@@ -83,3 +83,39 @@ El administrador puede cargar imágenes JPG, PNG o WEBP (hasta 4 MB) desde **Agr
 4. Elegir la fotografía y guardar. Los productos anteriores siguen existiendo y pueden recibir imágenes mediante **Editar**.
 
 No subir el archivo `.env` a GitHub; configurar `MONGO_URI`, `MONGO_DB` y `SECRET_KEY` como variables de entorno en Render. No es necesario renombrar la base `aura_skincare` para mostrar la marca Velvet Skin.
+
+
+## SmartPass 360 (tercer parcial): pase digital, validación QR, tablero y PWA
+
+**Propósito:** conservar la compra/reserva original de Velvet Skin (reserva de 5 minutos → confirmar → QR) y agregar una capa final de pase digital, validación y estadísticas. **Integrantes:** _(agregar nombres del equipo)_.
+
+### Estados del pase
+`ACTIVO` → `UTILIZADO` / `VENCIDO` / `CANCELADO`. Un pase tiene un solo estado a la vez; solo un pase `ACTIVO` y vigente puede pasar a `UTILIZADO`, mediante una única operación atómica en MongoDB (si dos personas escanean casi al mismo tiempo, solo la primera lo logra).
+
+### Campos nuevos en `pedidos` (se amplía el documento existente, no hay colección nueva de compras)
+`folio_publico` (VS-XXXXXX), `estado_pase`, `creado_en`, `vence_en`, `utilizado_en`, `validado_por`. Las validaciones quedan en la colección `validaciones` (folio, resultado, operador, hora). Los pedidos hechos antes de este cambio reciben sus campos la primera vez que se consultan.
+
+### Rutas nuevas
+| Ruta | Quién | Para qué |
+|---|---|---|
+| `GET /verificar-pedido/<token>` | público | Pase digital (folio, datos, estado en vivo, QR, compartir). Es el enlace que trae el QR. |
+| `GET /consultar-pase?folio=VS-XXXXXX` | público | Consulta del estado por folio (no muestra datos ni QR). |
+| `GET /validar` | admin | Escáner con cámara + respaldo manual por folio. |
+| `POST /api/validar` | admin | Valida: `ACEPTADO` / `PASE NO ENCONTRADO` / `UTILIZADO` / `VENCIDO` / `CANCELADO`. |
+| `GET /tablero`, `GET /api/estadisticas` | admin | Tablero con datos reales de MongoDB (se actualiza solo cada 5 s). |
+| `POST /api/pases/<folio>/cancelar` | admin | Cancela un pase `ACTIVO` (botón en el tablero). |
+| `/manifest.webmanifest`, `/sw.js`, `/offline` | público | PWA instalable y página sin conexión. |
+
+El QR solo transporta el enlace con el token; **quien decide** si el pase es válido es la API, consultando MongoDB.
+
+### Vigencia del pase
+Por defecto 7 días desde la compra (`PASE_VIGENCIA_HORAS=168`, opcional en `.env`/Render). Para demostrar un pase `VENCIDO`, pon temporalmente `PASE_VIGENCIA_HORAS=0.01` (≈36 s) o edita `vence_en` en Atlas.
+
+### Innovación
+- **Actualización visual:** el tablero refleja nuevas validaciones sin recargar la página (consulta `/api/estadisticas` cada 5 s). *Problema:* el operador ve el resultado de cada escaneo al instante. *Usuario:* administrador/operador. *Prueba:* validar un pase en `/validar` y ver cómo cambian las tarjetas en `/tablero`; caso de error: sin internet muestra «Conéctate para continuar».
+- **Compartir pase:** botón que usa el menú nativo del celular (o copia el enlace).
+
+### Cómo probar (T01–T12)
+1. Iniciar sesión, reservar (5 min), confirmar → se crea el pase con folio (aparece en «Mis compras»). 2. Iniciar sesión como administrador → **Validar** → escanear el QR (aceptado, verde) y volver a escanear (rechazado, rojo, conserva la hora original). 3. Folio inexistente → `PASE NO ENCONTRADO`. 4. Cancelar un pase desde **Tablero** y validarlo → `CANCELADO`. 5. Pase vencido (ver vigencia). 6. Negar el permiso de cámara → escribir el folio. 7. Apagar internet → pantalla «Sin conexión». 8. En el celular (HTTPS de Render): menú del navegador → «Instalar aplicación» / «Agregar a pantalla de inicio».
+
+La cámara y la instalación PWA requieren HTTPS (Render lo incluye). El escáner carga la librería jsQR desde cdnjs.

@@ -1,0 +1,55 @@
+{% extends 'base.html' %}{% block title %}Tablero · Velvet Skin{% endblock %}{% block content %}
+<section class="section">
+<div class="split"><div><span class="eyebrow">ADMINISTRACIÓN</span><h1>Tablero de pases</h1></div>
+<div><small class="pase-msg">Última actualización: <strong id="actualizado">—</strong></small> <button type="button" class="btn small" id="refrescar">Actualizar datos</button></div></div>
+<p id="error-tablero" class="alert danger" hidden></p>
+<div class="kpis">
+  <div class="kpi"><span>Total de reservas</span><strong id="k-total">–</strong></div>
+  <div class="kpi kpi-activo"><span>Activas</span><strong id="k-activas">–</strong></div>
+  <div class="kpi kpi-utilizado"><span>Utilizadas</span><strong id="k-utilizadas">–</strong></div>
+  <div class="kpi kpi-vencido"><span>Vencidas / canceladas</span><strong id="k-inactivas">–</strong><small id="k-detalle"></small></div>
+</div>
+<div class="panel"><h3>Pases por estado</h3><div id="grafica" class="grafica"></div><p class="pase-msg" id="mas-solicitado"></p></div>
+<div class="panel panel-tabla"><h3>Últimas validaciones</h3><div class="table-wrap"><table class="tabla-compacta"><thead><tr><th>Folio</th><th>Resultado</th><th>Hora</th><th class="ocultar-movil">Operador</th></tr></thead><tbody id="t-validaciones"></tbody></table></div></div>
+<div class="panel panel-tabla"><h3>Pases recientes</h3><div class="table-wrap"><table class="tabla-compacta"><thead><tr><th>Folio</th><th>Estado</th><th>Total</th><th class="ocultar-movil">Vigente hasta</th><th></th></tr></thead><tbody id="t-pases"></tbody></table></div></div>
+</section>
+<script>
+(function(){
+var CSRF='{{csrf}}',URL_API='{{url_for("api_estadisticas")}}';
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function hora(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'})}
+function dinero(v){return '$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function pintar(d){
+  document.getElementById('k-total').textContent=d.total;
+  document.getElementById('k-activas').textContent=d.activas;
+  document.getElementById('k-utilizadas').textContent=d.utilizadas;
+  document.getElementById('k-inactivas').textContent=d.vencidas+d.canceladas;
+  document.getElementById('k-detalle').textContent=d.vencidas+' vencidas · '+d.canceladas+' canceladas';
+  document.getElementById('actualizado').textContent=hora(d.actualizado);
+  var filas=[['Activos',d.activas,'activo'],['Utilizados',d.utilizadas,'utilizado'],['Vencidos',d.vencidas,'vencido'],['Cancelados',d.canceladas,'cancelado']],max=Math.max.apply(null,filas.map(function(f){return f[1]}).concat([1]));
+  document.getElementById('grafica').innerHTML=filas.map(function(f){return '<div class="barra-fila"><span>'+f[0]+'</span><div class="barra-pista"><div class="barra barra-'+f[2]+'" style="width:'+(f[1]/max*100)+'%"></div></div><strong>'+f[1]+'</strong></div>'}).join('');
+  document.getElementById('mas-solicitado').textContent=d.mas_solicitado?'Producto más solicitado: '+d.mas_solicitado.nombre+' ('+d.mas_solicitado.cantidad+' unidades)':'Aún no hay productos solicitados.';
+  document.getElementById('t-validaciones').innerHTML=d.ultimas_validaciones.length?d.ultimas_validaciones.map(function(v){return '<tr><td>'+esc(v.folio)+'</td><td><span class="badge badge-'+(v.resultado==='ACEPTADO'?'activo':v.resultado==='NO_ENCONTRADO'?'cancelado':v.resultado.toLowerCase())+'">'+esc(v.resultado.replace('_',' '))+'</span></td><td>'+hora(v.hora)+'</td><td class="ocultar-movil">'+esc(v.operador)+'</td></tr>'}).join(''):'<tr><td colspan="4">Todavía no hay validaciones.</td></tr>';
+  document.getElementById('t-pases').innerHTML=d.pases.length?d.pases.map(function(p){return '<tr><td>'+esc(p.folio)+'</td><td><span class="badge badge-'+p.estado.toLowerCase()+'">'+esc(p.estado)+'</span></td><td>'+dinero(p.total)+'</td><td class="ocultar-movil">'+hora(p.vence)+'</td><td>'+(p.estado==='ACTIVO'?'<button type="button" class="outline" data-cancelar="'+esc(p.folio)+'">Cancelar</button>':'')+'</td></tr>'}).join(''):'<tr><td colspan="5">Todavía no hay pases.</td></tr>';
+}
+async function cargar(){
+  var err=document.getElementById('error-tablero');
+  try{
+    var r=await fetch(URL_API,{headers:{'X-CSRF-Token':CSRF},cache:'no-store'});
+    var d=await r.json();
+    if(!r.ok)throw new Error(d.mensaje||'Error');
+    err.hidden=true;pintar(d);
+  }catch(e){err.hidden=false;err.textContent='No se pudieron actualizar los datos. '+(navigator.onLine?'':'Conéctate para continuar.')}
+}
+document.getElementById('refrescar').addEventListener('click',cargar);
+document.getElementById('t-pases').addEventListener('click',async function(e){
+  var f=e.target.getAttribute&&e.target.getAttribute('data-cancelar');if(!f||!confirm('¿Cancelar el pase '+f+'? Ya no podrá usarse.'))return;
+  var r=await fetch('/api/pases/'+encodeURIComponent(f)+'/cancelar',{method:'POST',headers:{'X-CSRF-Token':CSRF}});
+  if(!r.ok){var d=await r.json();alert(d.mensaje||'No se pudo cancelar.')}
+  cargar();
+});
+cargar();
+setInterval(function(){if(!document.hidden)cargar()},5000);  // actualización visual sin recargar la página
+})();
+</script>
+{% endblock %}

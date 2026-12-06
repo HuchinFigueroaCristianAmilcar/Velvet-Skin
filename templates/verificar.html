@@ -1,1 +1,35 @@
-{% extends 'base.html' %}{% block content %}<section class="section narrow"><div class="panel"><span class="eyebrow">VERIFICACIÓN EN LÍNEA</span><h1>Pedido registrado ✓</h1><h2>Estado: {{pedido.estado}}</h2><p>Fecha: {{pedido.fecha.strftime('%d/%m/%Y %H:%M')}} UTC</p><p>Identificador: {{pedido._id}}</p><h3>Productos</h3>{% for i in pedido['items'] %}<p>{{i.nombre}} × {{i.cantidad}}</p>{% endfor %}<h2>Total: {{pedido.total|money}} MXN</h2><p>Compra simulada, sin cobro real. Información consultada en MongoDB.</p></div></section>{% endblock %}
+{% extends 'base.html' %}{% block title %}Pase {{pedido.folio_publico}} · Velvet Skin{% endblock %}{% block content %}
+<section class="section narrow">
+<article class="panel pase pase-{{pedido.estado_pase|lower}}">
+  <div class="pase-head"><span class="pase-marca">Velvet<span>Skin</span></span><span class="eyebrow">PASE DIGITAL</span></div>
+  <span class="badge badge-{{pedido.estado_pase|lower}}" id="estado-pase">{{pedido.estado_pase}}</span>
+  <h1 class="pase-folio">{{pedido.folio_publico}}</h1>
+  <p class="pase-dato">Cliente: <strong>{{nombre}}</strong></p>
+  <h3>Detalle</h3>
+  {% for i in pedido['items'] %}<p class="pase-dato">{{i.nombre}} × {{i.cantidad}}</p>{% endfor %}
+  <p class="pase-dato"><strong>Total: {{pedido.total|money}} MXN</strong> · Compra simulada, sin cobro real</p>
+  <p class="pase-dato">Vigente hasta: <time class="local" datetime="{{pedido.vence_en.isoformat()}}">{{pedido.vence_en.strftime('%d/%m/%Y %H:%M')}} UTC</time></p>
+  {% if pedido.estado_pase == 'UTILIZADO' and pedido.utilizado_en %}<p class="pase-dato">Utilizado el <time class="local" datetime="{{pedido.utilizado_en.isoformat()}}">{{pedido.utilizado_en.strftime('%d/%m/%Y %H:%M')}} UTC</time></p>{% endif %}
+  <div class="pase-qr {% if pedido.estado_pase != 'ACTIVO' %}pase-qr-off{% endif %}">
+    <img class="qr" src="data:image/png;base64,{{qr_b64}}" alt="Código QR del pase {{pedido.folio_publico}}">
+    <small>{% if pedido.estado_pase == 'ACTIVO' %}Presenta este código al personal para validar tu pase.{% else %}Este pase ya no puede usarse ({{pedido.estado_pase}}).{% endif %}</small>
+  </div>
+  <div class="pase-acciones">
+    <button type="button" class="btn small" id="compartir" data-url="{{enlace}}" data-folio="{{pedido.folio_publico}}">Compartir pase</button>
+    <button type="button" class="outline" onclick="location.reload()">Actualizar estado</button>
+    <a class="outline" href="{{url_for('consultar_pase')}}">Consultar con folio</a>
+  </div>
+  <small id="compartir-msg" class="pase-msg" role="status"></small>
+</article>
+</section>
+<script>
+document.querySelectorAll('time.local').forEach(function(t){var d=new Date(t.getAttribute('datetime'));if(!isNaN(d))t.textContent=d.toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'})});
+document.getElementById('compartir').addEventListener('click',async function(){
+  var b=this,msg=document.getElementById('compartir-msg'),datos={title:'Pase Velvet Skin '+b.dataset.folio,text:'Mi pase Velvet Skin '+b.dataset.folio,url:b.dataset.url};
+  try{
+    if(navigator.share){await navigator.share(datos);return}
+    await navigator.clipboard.writeText(datos.url);msg.textContent='Enlace copiado al portapapeles.';
+  }catch(e){if(e&&e.name==='AbortError')return;msg.textContent='Copia este enlace: '+datos.url}
+});
+</script>
+{% endblock %}

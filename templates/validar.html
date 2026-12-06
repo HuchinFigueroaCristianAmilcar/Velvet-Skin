@@ -1,0 +1,76 @@
+{% extends 'base.html' %}{% block title %}Validar pase · Velvet Skin{% endblock %}{% block content %}
+<section class="section narrow">
+<span class="eyebrow">CONTROL DE ACCESO</span><h1>Validar pase</h1>
+<div class="panel scanner" id="panel-escaner">
+  <div class="video-wrap"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas></div>
+  <p id="camara-msg" class="pase-msg">La cámara está apagada.</p>
+  <button type="button" class="btn" id="btn-camara">Activar cámara</button>
+  <form id="manual" class="form-folio" autocomplete="off">
+    <label>O escribe el folio (respaldo manual)<input id="codigo" placeholder="VS-ABC234" autocapitalize="characters" maxlength="400"></label>
+    <button class="btn small">Validar folio</button>
+  </form>
+</div>
+<div id="resultado" class="resultado" role="status" aria-live="polite" hidden>
+  <h2 id="res-titulo"></h2><p id="res-detalle"></p><p id="res-extra"></p>
+  <button type="button" class="btn" id="otro">Escanear otro pase</button>
+</div>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+<script>
+(function(){
+var CSRF='{{csrf}}',video=document.getElementById('video'),canvas=document.getElementById('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),
+    msg=document.getElementById('camara-msg'),btn=document.getElementById('btn-camara'),box=document.getElementById('resultado'),
+    stream=null,escaneando=false,enviando=false,detector=('BarcodeDetector' in window)?new BarcodeDetector({formats:['qr_code']}):null;
+
+function hora(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleString('es-MX',{dateStyle:'short',timeStyle:'medium'})}
+function mostrar(color,titulo,detalle,extra){
+  box.hidden=false;box.className='resultado resultado-'+color;
+  document.getElementById('res-titulo').textContent=titulo;
+  document.getElementById('res-detalle').textContent=detalle||'';
+  document.getElementById('res-extra').textContent=extra||'';
+  if(navigator.vibrate)navigator.vibrate(color==='verde'?120:[80,60,80]);
+  box.scrollIntoView({behavior:'smooth',block:'center'});
+}
+async function enviar(codigo){
+  if(enviando)return;enviando=true;escaneando=false;
+  try{
+    var r=await fetch('{{url_for("api_validar")}}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify({codigo:codigo})});
+    var d=await r.json();
+    if(d.resultado==='ACEPTADO')mostrar('verde','✓ ACEPTADO','Folio '+d.folio+(d.servicio?' · '+d.servicio:''),'Validado: '+hora(d.hora));
+    else if(d.resultado==='ERROR')mostrar('amarillo','REVISAR',d.mensaje||'No se pudo validar.','');
+    else mostrar('rojo','✕ '+d.mensaje,d.folio?'Folio '+d.folio+(d.servicio?' · '+d.servicio:''):'',d.hora?'Primer acceso: '+hora(d.hora):'');
+  }catch(e){mostrar('amarillo','REVISAR','Problema de conexión. Revisa tu internet e intenta de nuevo.','')}
+  finally{enviando=false}
+}
+async function bucle(){
+  if(!escaneando||!stream)return;
+  if(video.readyState===video.HAVE_ENOUGH_DATA){
+    try{
+      var codigo=null;
+      if(detector){var f=await detector.detect(video);if(f.length)codigo=f[0].rawValue}
+      else if(window.jsQR){
+        canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0);
+        var img=ctx.getImageData(0,0,canvas.width,canvas.height),q=jsQR(img.data,img.width,img.height,{inversionAttempts:'dontInvert'});if(q)codigo=q.data;
+      }
+      if(codigo){enviar(codigo);return}
+    }catch(e){}
+  }
+  requestAnimationFrame(bucle);
+}
+async function activarCamara(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){mostrar('amarillo','REVISAR','Este navegador no permite usar la cámara. Escribe el folio manualmente.','');return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+    video.srcObject=stream;await video.play();msg.textContent='Apunta al código QR del pase.';btn.hidden=true;escaneando=true;bucle();
+  }catch(e){msg.textContent='Sin permiso de cámara. Escribe el folio manualmente.';mostrar('amarillo','REVISAR','Cámara denegada o no disponible. Puedes escribir el folio manualmente.','')}
+}
+btn.addEventListener('click',activarCamara);
+document.getElementById('manual').addEventListener('submit',function(e){e.preventDefault();var v=document.getElementById('codigo').value.trim();if(!v){mostrar('amarillo','REVISAR','Datos incompletos: escribe un folio.','');return}enviar(v)});
+document.getElementById('otro').addEventListener('click',function(){
+  box.hidden=true;document.getElementById('codigo').value='';
+  if(stream){escaneando=true;bucle()}else{window.scrollTo({top:0,behavior:'smooth'})}
+});
+window.addEventListener('pagehide',function(){if(stream)stream.getTracks().forEach(function(t){t.stop()})});
+})();
+</script>
+{% endblock %}
